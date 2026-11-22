@@ -157,8 +157,9 @@ Before 17 Nov 2026, the metadata database lived only inside the container, so re
 history and paused every DAG. When the volume was introduced, the existing `airflow.db` and `airflow.cfg` were copied
 into it before the new container's first start, so no history was lost.
 
-**Restart policy:** every service has `restart: unless-stopped`, and Docker Desktop starts on sign-in. After a reboot,
-the whole stack comes back by itself. A daily run missed while the laptop was off is run once when Airflow starts,
+**Restart policy:** every service has `restart: unless-stopped`, and Docker Desktop starts on sign-in (Docker Desktop →
+Settings → General → "Start Docker Desktop when you sign in", which adds a Windows startup entry). After a reboot, the
+whole stack comes back by itself. A daily run missed while the laptop was off is run once when Airflow starts,
 because the DAGs use `catchup=False`.
 
 **dbt** has its own container that idles (`tail -f /dev/null`) so you can run commands in it.
@@ -1522,6 +1523,7 @@ read-only (last seen with `ALL PRIVILEGES`).
 | 19 | Superset restarted in a loop after the secret key change | `ValueError: Invalid decryption key` in its log | The stored ClickHouse connection was encrypted with the old key: `superset re-encrypt-secrets --previous_secret_key` |
 | 20 | Dashboard rebuild failed after the ClickHouse password change | `PUT dataset/1/refresh -> 500` | The build script reused the existing connection without updating its login; it now updates it |
 | 21 | `CLICKHOUSE_USER` in `.env` held a password | ClickHouse `AUTHENTICATION_FAILED` | Set back to `analytics` |
+| 22 | Docker Desktop still did not start after reboots (17 to 22 Nov), so no daily runs for 5 days | Containers down after every boot | Setting `AutoStart` in Docker's `settings-store.json` only changes the checkbox. The actual autostart is a Windows startup entry (`HKCU\...\CurrentVersion\Run`, "Docker Desktop") that the app adds when the box is ticked in its UI. The entry was added; on the next start, Airflow ran the missed daily runs once |
 
 ### Process lessons
 
