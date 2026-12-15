@@ -1,0 +1,89 @@
+name: dbt docs
+
+# Builds the dbt docs site (lineage graph, models, columns, tests) and publishes it to GitHub Pages.
+# Pull requests only build it, to prove it still generates; a merge to main also publishes it.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "dbt_transform/**"
+      - "ci/seed_bronze.py"
+      - "airflow/plugins/**"
+      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
+    paths:
+      - "dbt_transform/**"
+      - "ci/seed_bronze.py"
+      - "airflow/plugins/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: dbt-docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build dbt docs
+    runs-on: ubuntu-latest
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: ci
+          CLICKHOUSE_PASSWORD: ci
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 8123:8123
+        options: >-
+          --health-cmd "wget --spider -q http://localhost:8123/ping"
+          --health-interval 5s
+          --health-retries 20
+    env:
+      CLICKHOUSE_HOST: localhost
+      CLICKHOUSE_HTTP_PORT: "8123"
+      CLICKHOUSE_USER: ci
+      CLICKHOUSE_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dbt and the bronze loader dependencies
+        run: |
+          pip install dbt-core==1.11.12 dbt-clickhouse==1.10.1
+          pip install mysql-connector-python==9.1.0
+      - name: Create bronze and load sample data
+        env:
+          PYTHONPATH: airflow/plugins
+        run: python ci/seed_bronze.py
+      - name: Build the models, so the catalog has every table and column
+        run: dbt run --project-dir dbt_transform --profiles-dir dbt_transform
+      - name: Generate the docs as one self-contained page
+        run: |
+          dbt docs generate --static --project-dir dbt_transform --profiles-dir dbt_transform
+          mkdir -p site
+          cp dbt_transform/target/static_index.html site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: site
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

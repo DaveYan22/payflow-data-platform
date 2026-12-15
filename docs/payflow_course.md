@@ -962,6 +962,42 @@ raw_app_events   --> app_events ----------------------------------> fact_app_eve
 `{{ source(...) }}` points at a bronze table; `{{ ref(...) }}` points at another dbt model. dbt reads these to work
 out the build order, so `fact_daily_balances` always runs after `fact_transactions`.
 
+### Seeing the lineage: dbt docs
+
+dbt writes the whole graph to `target/manifest.json` on every run. `dbt docs` turns it into a website with:
+
+- **The lineage graph:** every source, model and test, clickable. Select a model and filter to `+model+` to see
+  only what feeds it and what it feeds.
+- **A page per model:** description, materialization, columns with their ClickHouse types, the tests on each column,
+  and the compiled SQL.
+
+| Where | How |
+|---|---|
+| Online | **https://daveyan22.github.io/payflow-data-platform/**, published by `.github/workflows/docs.yml` on every merge to `main` that touches dbt |
+| Locally | `docker compose exec dbt dbt docs generate --static`, then open `dbt_transform/target/static_index.html` in a browser |
+
+`--static` puts the manifest, the catalog and the page into **one self-contained HTML file**. It can be opened
+straight from disk or hosted anywhere, with no server and no `dbt docs serve`.
+
+**How the online version is built:** the `dbt docs` workflow reuses the CI setup (Module 17):
+1. Start a temporary ClickHouse.
+2. Load the bronze sample data.
+3. Run `dbt run`, so the catalog can read every table's real columns and types.
+4. Generate the static page and publish it to GitHub Pages.
+
+Pull requests only build the page, to prove it still generates; merges to `main` also publish it. The published page
+describes the structure only. It contains no data and no credentials: both were checked before publishing.
+
+**What this lineage does not cover:**
+
+| Gap | Why | What would close it |
+|---|---|---|
+| Column-level lineage (which source column feeds `AmountUsd`) | Core dbt tracks models, not columns | dbt Cloud, or a SQL parser such as SQLGlot |
+| MySQL → Airflow → bronze, and gold → Superset | dbt only knows its own models and declared sources | OpenLineage in Airflow and a lineage server such as Marquez; dbt `exposures` for the dashboard |
+
+Row-level traceability does exist: every bronze row carries `_batch_id` (the Airflow run that loaded it) and
+`_loaded_at`.
+
 ### Model by model: what the code does
 
 #### Bronze: no models, only `sources.yml`
@@ -1799,6 +1835,15 @@ In the `main` branch ruleset, under **Require status checks to pass**, add the 5
 From then on, GitHub disables the merge button until all 5 are green. The checks only appear in the list after the
 workflow has run once.
 
+### A second workflow: dbt docs
+
+`.github/workflows/docs.yml` builds the dbt docs site (Module 7) and publishes it to GitHub Pages. It runs only
+when dbt, the seed script, the plugin or the workflow itself changes. On a pull request it only builds the page;
+the publish job runs on `main` only. It is not a required check: a docs problem should not block a fix.
+
+This is the one piece of real **CD** in the project: a merge to `main` automatically publishes a new version of the
+docs site.
+
 ### CD: why there is none, and what it would look like
 
 The DAG and dbt folders are mounted into the containers (Module 1). Deploying is therefore:
@@ -1917,3 +1962,6 @@ the change filter) it is the only test that fails.
 | **Status check** | A CI result shown on a pull request; a ruleset can require it before merging |
 | **gitleaks** | A tool that scans files and git history for passwords, keys and tokens |
 | **DagBag** | The Airflow class that reads a DAG folder and reports import errors |
+| **Data lineage** | Where data comes from and what it flows into, table by table (or column by column) |
+| **dbt docs** | dbt's generated website: lineage graph, models, columns and tests |
+| **GitHub Pages** | GitHub's free static website hosting, used here for the dbt docs |
