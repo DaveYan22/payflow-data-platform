@@ -20,6 +20,61 @@ See a snapshot: [docs/dashboard/payflow-overview.pdf](docs/dashboard/payflow-ove
 Full project documentation, including design decisions and the issues met along the way, is in
 [docs/payflow_course.md](docs/payflow_course.md), a step-by-step course from setup to dashboard.
 
+## Data lineage
+
+Interactive lineage graph, with every model, column and test: **[dbt docs](https://daveyan22.github.io/payflow-data-platform/)**
+(published from `main` by `.github/workflows/docs.yml`; open the graph with the button at the bottom right).
+
+```mermaid
+flowchart LR
+  subgraph Bronze["Bronze (Airflow)"]
+    b_cust[raw_customers]
+    b_acc[raw_accounts]
+    b_tx[raw_transactions]
+    b_evt[raw_app_events]
+    b_fx[raw_fx_rates]
+    b_risk[risk_tiers]
+  end
+  subgraph Silver["Silver (dbt)"]
+    s_cust_h[customers_history]
+    s_cust_c([customers_current])
+    s_acc_h[accounts_history]
+    s_acc_c([accounts_current])
+    s_tx[transactions]
+    s_evt[app_events]
+    s_fx[fx_rates]
+    s_risk[risk_tiers]
+  end
+  subgraph Gold["Gold (dbt)"]
+    g_dc[dim_customers]
+    g_da[dim_accounts]
+    g_ft[fact_transactions]
+    g_fe[fact_app_events]
+    g_fb[fact_daily_balances]
+  end
+  b_cust --> s_cust_h --> s_cust_c
+  b_acc --> s_acc_h --> s_acc_c
+  b_tx --> s_tx
+  b_evt --> s_evt
+  b_fx --> s_fx
+  b_risk --> s_risk
+  s_cust_c --> g_dc
+  s_risk --> g_dc
+  s_acc_c --> g_da
+  s_fx --> g_da
+  s_tx --> g_ft
+  s_acc_c --> g_ft
+  s_fx --> g_ft
+  s_evt --> g_fe
+  g_ft --> g_fb
+  s_acc_h --> g_fb
+  s_acc_c --> g_fb
+  s_fx --> g_fb
+  g_dc & g_da & g_ft & g_fe & s_fx --> superset[[Superset dashboard]]
+```
+
+Rounded boxes are views; everything else in silver and gold is a table.
+
 ## Layout
 
 | Path | Purpose |
@@ -38,6 +93,7 @@ Full project documentation, including design decisions and the issues met along 
 | `docs/` | Project documentation and a PDF snapshot of the dashboard |
 | `.github/workflows/ci.yml` | CI on every pull request: Python syntax, Airflow DAG import, `dbt parse`, full `dbt build` on a temporary ClickHouse, secret scan |
 | `ci/` | CI scripts: DAG import check, bronze sample data for the `dbt build` job |
+| `.github/workflows/docs.yml` | Builds the dbt docs site (lineage graph) and publishes it to GitHub Pages |
 
 ## Quick start
 
